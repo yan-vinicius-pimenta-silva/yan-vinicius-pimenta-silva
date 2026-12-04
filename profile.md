@@ -6,15 +6,11 @@
   </picture>
 </a>
 
-[Portfolio Hub](portfolio/README.md) · [Repositórios](https://github.com/yan-vinicius-pimenta-silva?tab=repositories) · [itch.io](https://yanvps01.itch.io/) · [LinkedIn](https://br.linkedin.com/in/yan-vinicius-pimenta-silva-8692a5267)
+[A Link To The Past](portfolio/README.md) · [Repositórios](https://github.com/yan-vinicius-pimenta-silva?tab=repositories) · [itch.io](https://yanvps01.itch.io/) · [LinkedIn](https://br.linkedin.com/in/yan-vinicius-pimenta-silva-8692a5267)
 
 ## @@NAME@@
 
 @@BIO@@
-
-## Repositórios novos
-
-@@REPOSITORIES@@
 
 ## Projetos em destaque
 
@@ -23,4 +19,4 @@
 | [ClusterGuard-SCADA](https://github.com/VictorTazoi/ClusterGuard-SCADA) | Projeto acadêmico em equipe que usa K-means para estudar perfis de tráfego Modbus TCP em um ambiente SCADA. |
 | [Simulador de Sistemas Operacionais](https://github.com/grupo-fho/simulador-so) | Projeto em equipe que visualiza conceitos de sistemas operacionais, como processos, threads e escalonamento. |
 | [Fantasmas do Natal](https://yanvps01.itch.io/fantasmas-do-natal) | Jogo da GRAFHO Christmas Jam. Fiz a programação e o som, com arte de Daniel Remédio. |
-| [Portfolio Hub](portfolio/README.md) | Um catálogo interativo em que cada projeto vira um cartucho. A TV e o console mudam de época conforme a linguagem. |
+| [A Link To The Past](portfolio/README.md) | Um catálogo interativo em que cada projeto vira um cartucho. A TV e o console mudam de época conforme a linguagem. |
