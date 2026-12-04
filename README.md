@@ -10,7 +10,7 @@
 
 ## Yan Vinícius Pimenta Silva
 
-Estudo Engenharia da Computação na FHO, em Araras \(SP\).
+Computer Engineering student focused on building efficient, practical systems. Interested in software development and problem-solving.
 
 ## Repositórios novos
 
