@@ -2,7 +2,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from html.parser import HTMLParser
 import json
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 LOGIN = "yan-vinicius-pimenta-silva"
 TIME_ZONE = ZoneInfo("America/Sao_Paulo")
 API = "https://api.github.com"
-PROFILE_PATH = Path(__file__).resolve().parents[1]
+PROFILE_PATH = Path(__file__).resolve().parent
 MUTED = "#a2adb8"
 TEXT = "#e6edf3"
 BLUE = "#79b8ff"
@@ -114,15 +114,24 @@ def collect_repo(repo, start):
     return languages, commits
 
 
+def catalog(repos):
+    return [
+        {key: repo[key] for key in ("name", "description", "language", "created_at",
+                                   "pushed_at", "stargazers_count")}
+        for repo in repos
+        if not (repo["fork"] or repo["private"] or repo["archived"]
+                or repo["name"].lower() == LOGIN.lower())
+    ]
+
+
 def fetch():
     profile = api(f"/users/{LOGIN}")
     repos = list(pages(f"/users/{LOGIN}/repos", type="owner"))
     calendar_parser = CalendarParser()
     calendar_parser.feed(read_url(f"https://github.com/users/{LOGIN}/contributions"))
     calendar = calendar_parser.entries()
-    latest = datetime.now(TIME_ZONE).date()
-    start = (latest - timedelta(days=365)).isoformat() + "T00:00:00Z"
-    owned = [repo for repo in repos if not repo["fork"] and not repo["private"]]
+    start = (datetime.now(timezone.utc) - timedelta(days=365)).isoformat()
+    owned = [repo for repo in repos if not repo["fork"] and not repo["private"] and repo["name"].lower() != LOGIN.lower()]
     languages = Counter()
     commits = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -130,7 +139,8 @@ def fetch():
             languages.update(repo_languages)
             commits.update(repo_commits)
     return {
-        "date": latest.isoformat(), "calendar": calendar, "languages": languages,
+        "name": profile["name"], "bio": profile["bio"], "catalog": catalog(repos),
+        "calendar": calendar, "languages": languages,
         "repo_languages": Counter(repo["language"] for repo in owned if repo["language"]),
         "commits": list(commits.values()), "repos": len(repos), "owned": len(owned),
         "stars": sum(repo["stargazers_count"] for repo in owned),
@@ -191,21 +201,26 @@ def bars(values, labels, x, baseline, width, height):
     return "".join(items)
 
 
-def logo_tiles(icons):
+def language_tiles(languages, icons):
+    icons_by_name = {item["name"]: item for item in icons}
     shapes = []
-    for index, item in enumerate(icons):
-        x = 10 + 31 * (index % 12)
-        y = 438 + 30 * (index // 12)
-        fill = item["color"]
-        red, green, blue = (int(fill[i:i+2], 16) for i in (1, 3, 5))
-        dark_ink = .213 * red + .715 * green + .072 * blue < 100
-        base = "#dce4ea" if dark_ink else "#18202a"
-        shapes.extend([
-            f'<g><title>{escape(item["name"])}</title>',
-            rect(x, y, 23, 23, base, 4),
-            f'<path d="{item["path"]}" fill="{fill}" transform="translate({x + 3} {y + 3}) scale(.70833)"/></g>',
-        ])
+    for index, (language, _) in enumerate(Counter(languages).most_common(12)):
+        x = 10 + 102 * (index % 4)
+        y = 435 + 24 * (index // 4)
+        icon = icons_by_name.get(language)
+        shapes.extend([f"<g><title>{escape(language)}</title>", rect(x, y, 96, 19, "#18202a", 4)])
+        if icon:
+            shapes.append(f'<path d="{icon["path"]}" fill="{icon["color"]}" '
+                          f'transform="translate({x + 5} {y + 3}) scale(.55)"/>')
+        else:
+            shapes.append(rect(x + 7, y + 6, 7, 7, LANGUAGE_COLORS.get(language, MUTED), 2))
+        shapes.extend([text(x + 22, y + 13, clipped(language, 12), 9), "</g>"])
     return "".join(shapes)
+
+
+def clipped(value, limit):
+    value = " ".join(value.split())
+    return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
 
 
 def summary_panel(data, extras):
@@ -216,7 +231,7 @@ def summary_panel(data, extras):
     hours = Counter(item.hour for item in local_commits)
     weekdays = Counter(item.weekday() for item in local_commits)
     parts = [
-        label(9, 19, "person", "Yan Vinícius Pimenta Silva", size=16),
+        label(9, 19, "person", clipped(data.get("name") or "Yan Vinícius Pimenta Silva", 34), size=16),
         label(9, 42, "clock", f"No GitHub desde {data['since']}", MUTED, 12),
         label(9, 63, "person", f"{data['followers']} seguidores", MUTED, 12),
         label(9, 85, "repos", f"{data['repos']} repositórios públicos", BLUE, 13),
@@ -224,7 +239,7 @@ def summary_panel(data, extras):
         label(9, 128, "person", f"Segue {data['following']} perfis", MUTED, 12),
         label(219, 70, "star", f"{data['stars']} estrelas recebidas", MUTED, 12),
         label(219, 92, "fork", f"{data['forks']} forks recebidos", MUTED, 12),
-        label(219, 114, "chart", f"{len(local_commits)} commits nas branches padrão", MUTED, 11),
+        label(219, 114, "chart", f"{len(local_commits)} commits · últimos 365 dias", MUTED, 11),
         label(9, 165, "chart", "Hábitos de código e atividade"),
         text(210, 193, "Commits por hora · horário de Brasília", 12, BLUE, 500, "middle"),
         bars([hours[i] for i in range(24)], [f"{i:02}" for i in range(24)], 9, 261, 400, 50),
@@ -232,8 +247,8 @@ def summary_panel(data, extras):
         bars([weekdays[i] for i in range(7)], ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"],
              9, 373, 185, 50),
         text(312, 302, "Linguagem principal dos projetos", 12, BLUE, 500, "middle"),
-        label(9, 423, "code", "Tecnologias e ferramentas"),
-        logo_tiles(extras["icons"]),
+        label(9, 423, "code", "Linguagens detectadas nos repositórios"),
+        language_tiles(data["languages"], extras["icons"]),
     ]
     parts.extend(rect(220 + i * 11, 29, 8, 8, LEVELS[min(4, round(4 * value / peak))], 1.5)
                  for i, value in enumerate(weeks))
@@ -280,50 +295,48 @@ def isometric(calendar):
     return "".join(items)
 
 
-def audit_panel(audit):
-    stamp = date.fromisoformat(audit["date"]).strftime("%d/%m/%Y")
-    items = [
-        label(9, 19, "rocket", "Lighthouse · Portfolio Hub"),
-        label(9, 38, "link", f"Auditoria local · desktop · {stamp}", MUTED, 11),
-    ]
-    for index, (key, name) in enumerate((
-        ("performance", "Desempenho"), ("accessibility", "Acessibilidade"), ("best-practices", "Boas práticas"), ("seo", "SEO"),
-    )):
-        x = 51 + index * 106
-        score = audit["scores"][key]
-        hue = GREEN if score >= 90 else "#d29922" if score >= 50 else "#f85149"
+def ranked_repos(data, field, limit):
+    eligible = [repo for repo in data.get("catalog", []) if repo[field]]
+    return sorted(eligible, key=lambda repo: (repo[field], repo["name"].lower()),
+                  reverse=True)[:limit]
+
+
+def repository_panel(data, title, field, y):
+    items = [label(9, y, "repos", title)]
+    repos = ranked_repos(data, field, 3)
+    if not repos:
+        items.append(text(30, y + 25, "Nenhum repositório público nesta lista", 10, MUTED))
+    for index, repo in enumerate(repos):
+        row = y + 22 + 22 * index
+        stamp = date.fromisoformat(repo[field][:10]).strftime("%d/%m/%Y")
+        lang = clipped(repo["language"] or "—", 11)
         items.extend([
-            f'<circle cx="{x}" cy="69" r="20" fill="#111b21" stroke="#243140" stroke-width="3"/>',
-            f'<circle cx="{x}" cy="69" r="20" fill="none" stroke="{hue}" stroke-width="3" pathLength="100" '
-            f'stroke-dasharray="{score} 100" stroke-linecap="round" transform="rotate(-90 {x} 69)"/>',
-            text(x, 73, score, 12, hue, 700, "middle"),
-            text(x, 105, name, 11, MUTED, anchor="middle"),
+            rect(9, row - 12, 408, 19, "#141e27", 4),
+            text(17, row + 1, clipped(repo["name"], 34), 11, TEXT, 600),
+            text(283, row + 1, lang, 10, MUTED),
+            text(409, row + 1, stamp, 10, MUTED, anchor="end"),
         ])
     return "".join(items)
 
 
-def details_panel(data, extras):
+def details_panel(data):
     calendar = data["calendar"]
     total = sum(count for count, _ in calendar.values())
     active_days = sum(count > 0 for count, _ in calendar.values())
     daily = f"{total / len(calendar):.2f}".replace(".", ",")
     items = [
-        audit_panel(extras["audit"]),
+        repository_panel(data, "Repositórios mais recentes", "created_at", 19),
         label(9, 137, "calendar", "Calendário de contribuições"),
         isometric(calendar),
         label(263, 161, "chart", f"{total} contribuições", MUTED, 12),
         label(263, 182, "calendar", f"{active_days} dias ativos", MUTED, 12),
         label(263, 203, "clock", f"{daily} por dia em média", MUTED, 11),
         text(13, 281, "Últimas 52 semanas", 10, MUTED),
-        label(9, 312, "folder", "Projetos em destaque"),
-        label(10, 335, "repos", "Portfolio Hub", TEXT, 11),
-        text(30, 351, "24 cartuchos em cinco épocas · 2 executáveis", 10, MUTED),
-        label(10, 375, "repos", "ClusterGuard-SCADA", TEXT, 11),
-        text(30, 391, "Monitoramento de perfis de tráfego industrial", 10, MUTED),
+        repository_panel(data, "Últimos pushes em repositórios próprios", "pushed_at", 310),
         text(210, 418, "Linguagens mais usadas", 12, BLUE, 600, "middle"),
     ]
     languages = Counter(data["languages"])
-    ranked = languages.most_common()
+    ranked = sorted(languages.items(), key=lambda item: (-item[1], item[0]))
     if len(ranked) > 8:
         ranked = ranked[:7] + [("Outras", sum(count for _, count in ranked[7:]))]
     code_bytes = languages.total()
@@ -341,8 +354,7 @@ def details_panel(data, extras):
             f'<circle cx="{legend_x + 4}" cy="{y - 4}" r="3.2" fill="{color}"/>',
             text(legend_x + 13, y, language, 10, MUTED),
         ]
-    stamp = date.fromisoformat(data["date"]).strftime("%d/%m/%Y")
-    items.append(text(10, 505, f"Repos próprios sem forks · dados do GitHub de {stamp}", 10, MUTED))
+    items.append(text(10, 505, "Linguagens por bytes · repositórios próprios sem forks", 10, MUTED))
     return "".join(items)
 
 
@@ -351,7 +363,7 @@ def graphic(data, extras, mobile):
     offset_x, offset_y = (0, 540) if mobile else (444, 0)
     description = (
         f"{data['repos']} repositórios públicos e {data['followers']} seguidores. "
-        "Histograma de commits, indicadores reais do Lighthouse, calendário isométrico e linguagens mais usadas."
+        "Histograma de commits, projetos recentes, calendário isométrico e linguagens mais usadas."
     )
     header = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
@@ -362,8 +374,33 @@ def graphic(data, extras, mobile):
     return (
         header + rect(0, 0, width, height, "#0d1117") +
         f'<g>{summary_panel(data, extras)}</g>\n'
-        f'<g transform="translate({offset_x} {offset_y})">{details_panel(data, extras)}</g>\n</g></svg>\n'
+        f'<g transform="translate({offset_x} {offset_y})">{details_panel(data)}</g>\n</g></svg>\n'
     )
+
+
+def markdown_text(value):
+    value = " ".join(value.split())
+    value = escape(value, quote=False)
+    return re.sub(r"([\\`*_{}\[\]()#!|~])", r"\\\1", value)
+
+
+def render_readme(data):
+    template = Path(__file__).with_name("profile.md").read_text(encoding="utf-8")
+    projects = ["| Repositório | Linguagem | Estrelas | Criado |", "| --- | --- | ---: | --- |"]
+    for repo in ranked_repos(data, "created_at", 6):
+        url = f"https://github.com/{LOGIN}/{quote(repo['name'], safe='')}"
+        description = markdown_text(clipped(repo["description"] or "", 125))
+        name = markdown_text(repo["name"])
+        project = f"[{name}]({url})" + (f" · {description}" if description else "")
+        language = markdown_text(repo["language"] or "—")
+        published = date.fromisoformat(repo["created_at"][:10]).strftime("%d/%m/%Y")
+        projects.append(f"| {project} | {language} | {repo['stargazers_count']} | {published} |")
+    fields = {
+        "NAME": markdown_text(data.get("name") or "Yan Vinícius Pimenta Silva"),
+        "BIO": markdown_text(data.get("bio") or "Estudo Engenharia da Computação na FHO, em Araras (SP)."),
+        "REPOSITORIES": "\n".join(projects) if len(projects) > 2 else "Nenhum repositório público nesta lista.",
+    }
+    return re.sub(r"@@(NAME|BIO|REPOSITORIES)@@", lambda match: fields[match[1]], template)
 
 
 def main():
@@ -375,9 +412,13 @@ def main():
     if options.write_cache:
         options.write_cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     extras = json.loads(Path(__file__).with_name("dashboard_extras.json").read_text(encoding="utf-8"))
-    for mobile, name in ((False, "github-metrics.svg"), (True, "github-metrics-mobile.svg")):
-        output = PROFILE_PATH / "assets" / name
-        output.write_text(graphic(data, extras, mobile), encoding="utf-8")
+    outputs = {
+        "assets/github-metrics.svg": graphic(data, extras, False),
+        "assets/github-metrics-mobile.svg": graphic(data, extras, True),
+        "README.md": render_readme(data),
+    }
+    for path, contents in outputs.items():
+        (PROFILE_PATH / path).write_text(contents, encoding="utf-8")
 
 
 if __name__ == "__main__":
